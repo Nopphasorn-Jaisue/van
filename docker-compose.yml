@@ -1,0 +1,19 @@
+services:
+  up-van-app:
+    container_name: up-van-management
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+      - .env.local
+    environment:
+      - NODE_ENV=production
+      - TZ=Asia/Bangkok
+    volumes:
+      - ./Backend/data:/app/Backend/data
+      - ./public/uploads:/app/public/uploads
+    restart: unless-stopped
+

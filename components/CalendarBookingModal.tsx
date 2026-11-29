@@ -757,7 +757,9 @@ export default function CalendarBookingModal({
       tripType: form.tripScope,
       trip_scope: form.tripScope,
       status: isCrossFaculty ? "pending_cross_faculty" : "pending",
-      statusText: isCrossFaculty ? "รอการยืนยันจากคณะเจ้าของรถ" : "รอดำเนินการ (รอคณบดีอนุมัติ)",
+      statusText: isCrossFaculty 
+        ? "รอการยืนยันจากคณะเจ้าของรถ" 
+        : (currentUser?.role === 'FACULTY_ADMIN' ? "รอดำเนินการ (รอคณบดีอนุมัติ)" : "รอดำเนินการ (รอแอดมินคณะอนุมัติ)"),
       statusTime: "บันทึกในระบบ",
       assignedVans: assignedVansList,
       selectedVans: assignedVansList,
@@ -776,11 +778,14 @@ export default function CalendarBookingModal({
         throw new Error(errorData.error || "เกิดข้อผิดพลาดในการบันทึกตาราง");
       }
 
+      const resData = await res.json().catch(() => ({}));
+      const realBookingId = resData.bookingId || (resData.event?.id ? String(resData.event.id).replace(/^bk-/, '') : generatedBookingId);
+
       await Swal.fire({
         icon: 'success',
         title: editingEvent?.id ? 'แก้ไขข้อมูลสำเร็จ' : 'บันทึกคำขอจองสำเร็จ',
         html: `<div class="text-xs text-slate-600 space-y-1">
-          <p><b>รหัสคำขอ:</b> ${generatedBookingId}</p>
+          <p><b>รหัสคำขอ:</b> ${realBookingId}</p>
           <p><b>ประทับเวลา (FCFS):</b> ${new Date(timestampStr).toLocaleString('th-TH')}</p>
           <p><b>จำนวนรถ:</b> ${form.requestedVehicleCount} คัน (บันทึกเข้าระบบเรียบร้อย)</p>
         </div>`,

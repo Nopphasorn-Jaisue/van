@@ -9,6 +9,7 @@ import {
   CalendarEventRecord
 } from "@/Backend/services/calendar-store";
 import { getGoogleCalendarClient } from "@/Backend/services/google-calendar";
+import { invalidateBookingsCache } from "@/Backend/routes/system-bookings";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { BookingStatus } from "@prisma/client";
@@ -825,7 +826,13 @@ export async function POST(request: Request) {
     let requester = null;
     const requesterName = (body.requester || '').trim();
 
-    if (requesterName && requesterName !== authUser.name) {
+    if (authUser.role === 'USER' && authUser.id) {
+      // For regular USER role, always link the booking to their own authenticated account
+      // so it appears in their /user/tracking and /user/history pages even if they type a Thai name.
+      requester = await prisma.user.findUnique({ where: { id: Number(authUser.id) } });
+    }
+
+    if (!requester && requesterName && requesterName !== authUser.name) {
       requester = await prisma.user.findFirst({ where: { name: requesterName } });
       if (!requester) {
         const slug = requesterName.replace(/\s+/g, ".").toLowerCase().replace(/[^a-z0-9.]/g, "") || "user";
@@ -838,7 +845,7 @@ export async function POST(request: Request) {
           }
         });
       }
-    } else {
+    } else if (!requester) {
       requester = authUser.id 
         ? await prisma.user.findFirst({ where: { id: Number(authUser.id) } })
         : null;
@@ -868,8 +875,18 @@ export async function POST(request: Request) {
     const startDateTime = new Date(`${startDateRaw}T${startTime}+07:00`);
     const endDateTime = new Date(`${endDateRaw}T${endTime}+07:00`);
 
-    const latest = await prisma.booking.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
-    let lastNumber = latest ? Number((latest.id.match(/(\d+)/)?.[1] || "0")) : 64;
+    const existingBookings = await prisma.booking.findMany({ select: { id: true } });
+    let maxNumber = 0;
+    for (const b of existingBookings) {
+      const match = b.id.match(/(\d+)$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (!isNaN(n) && n > maxNumber && n < 1000000) {
+          maxNumber = n;
+        }
+      }
+    }
+    let lastNumber = maxNumber > 0 ? maxNumber : 9053;
 
     const createdEvents: CalendarEventRecord[] = [];
     const createdDbBookings: string[] = [];
@@ -878,7 +895,11 @@ export async function POST(request: Request) {
     for (let i = 0; i < rawSelectedVans.length; i++) {
       const sv = rawSelectedVans[i];
       lastNumber += 1;
-      const dbBookingId = `UPV-2569-${lastNumber.toString().padStart(4, "0")}`;
+      let dbBookingId = `UPV-2569-${lastNumber.toString().padStart(4, "0")}`;
+      while (await prisma.booking.findUnique({ where: { id: dbBookingId } })) {
+        lastNumber += 1;
+        dbBookingId = `UPV-2569-${lastNumber.toString().padStart(4, "0")}`;
+      }
 
       // Resolve target faculty for this specific van
       let targetFaculty = userFaculty;
@@ -898,7 +919,7 @@ export async function POST(request: Request) {
 
       const isBorrow = sv.isBorrow === true || (sv.facultyName && sv.facultyName !== userFacultyName);
       const isApproved = initialStatus === 'approved';
-      const isFacultyAdminRequester = requester.role === 'FACULTY_ADMIN' || authUser.role === 'FACULTY_ADMIN';
+      const isFacultyAdminRequester = authUser.role === 'FACULTY_ADMIN';
       const dbStatus: BookingStatus = isApproved 
         ? BookingStatus.APPROVED 
         : (isBorrow ? BookingStatus.WAITING_ADMIN : (isFacultyAdminRequester ? BookingStatus.WAITING_EXEC : BookingStatus.WAITING_ADMIN));
@@ -1030,9 +1051,12 @@ export async function POST(request: Request) {
     }
 
     invalidateDbBookingsCache();
+    invalidateBookingsCache();
     
     return NextResponse.json({ 
       success: true, 
+      bookingId: createdDbBookings[0] || null,
+      bookingIds: createdDbBookings,
       events: createdEvents, 
       event: createdEvents[0] || null,
       count: createdEvents.length 

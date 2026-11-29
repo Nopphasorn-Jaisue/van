@@ -235,7 +235,22 @@ export async function DELETE(request: Request) {
     if (!isNaN(userId)) {
       try {
         await prisma.$transaction(async (tx) => {
-          // Delete related bookings first (this handles the foreign key constraint)
+          // If the user has a driver profile, detach assigned bookings and clean up driver logs first
+          const driverProfile = await tx.driver.findUnique({ where: { userId } });
+          if (driverProfile) {
+            await tx.booking.updateMany({
+              where: { assignedDriverId: driverProfile.id },
+              data: { assignedDriverId: null }
+            });
+            await tx.driverLog.deleteMany({
+              where: { driverId: driverProfile.id }
+            });
+            await tx.driver.delete({
+              where: { id: driverProfile.id }
+            });
+          }
+
+          // Delete related bookings requested by this user
           await tx.booking.deleteMany({
             where: { requesterId: userId }
           });

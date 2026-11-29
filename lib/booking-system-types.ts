@@ -47,6 +47,7 @@ export type SystemBooking = {
   budgetSource?: string;
   targetFaculty?: string;
   inspectorName?: string;
+  phone?: string;
 };
 
 export type SystemDriverLog = {

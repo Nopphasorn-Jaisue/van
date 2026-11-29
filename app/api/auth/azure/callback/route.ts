@@ -105,8 +105,10 @@ export async function GET(request: NextRequest) {
         data: { nameTh: "มหาวิทยาลัยพะเยา" },
       });
 
-      const validRoles: Role[] = [Role.USER, Role.FACULTY_ADMIN, Role.EXECUTIVE, Role.SUPER_ADMIN, Role.DRIVER];
-      const assignedRole: Role = validRoles.includes(roleParam as Role) ? (roleParam as Role) : Role.USER;
+      // Security: New users signing in via Microsoft OAuth always default to Role.USER
+      // Privileged roles (SUPER_ADMIN, FACULTY_ADMIN, EXECUTIVE, DRIVER) must be assigned by Super Admin in the database.
+      const assignedRole: Role = Role.USER;
+      void roleParam;
 
       dbUser = await prisma.user.create({
         data: {
@@ -143,12 +145,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 5. Generate JWT session token
+    // 5. Generate JWT session token (Do NOT include base64 avatar in JWT cookie to prevent 4KB cookie limit overflow)
     const token = await signToken({
       id: dbUser.id,
       email: dbUser.email,
       name: dbUser.name,
-      avatar: dbUser.avatar,
       role: dbUser.role,
       facultyId: dbUser.facultyId,
       faculty: dbUser.faculty,

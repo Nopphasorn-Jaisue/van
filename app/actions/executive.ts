@@ -3,18 +3,35 @@
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/app/actions/auth";
 
+type ExecReportCache = { [key: string]: { payload: unknown; timestamp: number } };
+
+function getExecCache(): ExecReportCache {
+  const g = globalThis as unknown as { __execReportCache?: ExecReportCache };
+  if (!g.__execReportCache) {
+    g.__execReportCache = {};
+  }
+  return g.__execReportCache;
+}
+
 export async function getExecutiveReportData(monthName: string, yearStr: string) {
-  console.log(">>> getExecutiveReportData called for", monthName, yearStr);
   try {
     const userRoleInfo = await getAuthUser();
-    console.log(">>> userRoleInfo", userRoleInfo?.role);
     if (!userRoleInfo || !['EXECUTIVE', 'SUPER_ADMIN', 'FACULTY_ADMIN'].includes(userRoleInfo.role)) {
-      console.log(">>> Unauthorized access attempt");
       return { success: false, error: "Unauthorized" };
     }
 
-    // SUPER_ADMIN might not have a faculty, let them see all or default
     const facultyId = userRoleInfo.facultyId;
+    const cacheKey = `${facultyId || 'all'}_${monthName}_${yearStr}`;
+    const cache = getExecCache();
+    const cached = cache[cacheKey];
+    if (cached && Date.now() - cached.timestamp < 60 * 1000) {
+      return cached.payload as {
+        success: boolean;
+        data?: never;
+        facultyName?: string;
+        error?: string;
+      };
+    }
     let facultyFilter = {};
     if (facultyId) {
       facultyFilter = { targetFacultyId: facultyId };
@@ -153,7 +170,9 @@ export async function getExecutiveReportData(monthName: string, yearStr: string)
       facultyName: userRoleInfo.faculty?.nameTh || "ศูนย์จัดการระบบส่วนกลาง"
     };
 
-    return JSON.parse(JSON.stringify(resultPayload));
+    const serialized = JSON.parse(JSON.stringify(resultPayload));
+    cache[cacheKey] = { payload: serialized, timestamp: Date.now() };
+    return serialized;
 
   } catch (error) {
     console.error("Error fetching executive report:", error);

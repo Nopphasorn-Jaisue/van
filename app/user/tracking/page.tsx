@@ -2,9 +2,10 @@ import React from 'react';
 import AppShell from '@/components/AppShell';
 import { getAuthUser } from '@/app/actions/auth';
 import { prisma } from '@/lib/prisma';
-import { Clock, MapPin, Users, Calendar, AlertCircle } from 'lucide-react';
+import { Clock, MapPin, Users, Calendar, AlertCircle, Phone } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import CancelBookingButton from '@/components/CancelBookingButton';
 
 export default async function TrackingPage() {
   const user = await getAuthUser();
@@ -73,6 +74,8 @@ export default async function TrackingPage() {
               const departDate = new Date(booking.departureDate);
               const returnDate = new Date(booking.returnDate);
               const isCrossFaculty = booking.targetFacultyId !== user.facultyId;
+              const driverPhone = booking.assignedDriver?.phone || booking.assignedDriver?.user?.phone || '';
+              const cleanDriverPhone = driverPhone.replace(/[^0-9]/g, '');
 
               return (
                 <div key={booking.id} className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition-shadow">
@@ -125,14 +128,30 @@ export default async function TrackingPage() {
                   </div>
 
                   {booking.status === 'APPROVED' && booking.assignedDriver && (
-                    <div className="p-4 bg-emerald-50 border-t border-emerald-100 flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-emerald-200 flex items-center justify-center text-emerald-700 font-bold">
-                        {booking.assignedDriver.user.name.charAt(0)}
+                    <div className="p-4 bg-emerald-50 border-t border-emerald-100 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-emerald-200 flex items-center justify-center text-emerald-700 font-bold shrink-0">
+                          {booking.assignedDriver.user.name.charAt(0)}
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-emerald-800">คนขับ: {booking.assignedDriver.user.name}</p>
+                          <p className="text-[10px] text-emerald-600">รถตู้: {booking.assignedDriver.assignedVan?.plate || 'รถประจำคณะ'}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-xs font-bold text-emerald-800">คนขับ: {booking.assignedDriver.user.name}</p>
-                        <p className="text-[10px] text-emerald-600">รถตู้: {booking.assignedDriver.assignedVan?.plate}</p>
-                      </div>
+                      {cleanDriverPhone && (
+                        <a
+                          href={`tel:${cleanDriverPhone}`}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-xs transition-colors"
+                        >
+                          <Phone size={12} /> {driverPhone}
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {(booking.status === 'WAITING_ADMIN' || booking.status === 'WAITING_EXEC') && (
+                    <div className="p-4 bg-gray-50/70 border-t border-gray-100">
+                      <CancelBookingButton bookingId={booking.id} />
                     </div>
                   )}
                 </div>

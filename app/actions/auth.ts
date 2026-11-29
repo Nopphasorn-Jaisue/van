@@ -25,13 +25,17 @@ export async function setMockSession(role: string, email?: string) {
   const cookieStore = await cookies();
   
   let dbUser = email ? await prisma.user.findUnique({
-    where: { email },
+    where: { email: email.trim().toLowerCase() },
     include: { faculty: true }
   }) : null;
 
   if (!dbUser) {
-    // If no email or user not found, create or find mock user
-    const mockEmail = email || `mock.${role.toLowerCase()}@up.ac.th`;
+    // Security: Prevent arbitrary account creation or role escalation when an email does not exist in DB
+    if (email) {
+      throw new Error("ไม่พบบัญชีผู้ใช้งานนี้ในระบบฐานข้อมูล");
+    }
+    const safeRole = (process.env.NODE_ENV === "production" ? "USER" : role) as import("@prisma/client").Role;
+    const mockEmail = `mock.${safeRole.toLowerCase()}@up.ac.th`;
     dbUser = await prisma.user.findUnique({
       where: { email: mockEmail },
       include: { faculty: true }
@@ -42,8 +46,8 @@ export async function setMockSession(role: string, email?: string) {
       dbUser = await prisma.user.create({
         data: {
           email: mockEmail,
-          name: role === 'DRIVER' ? "พนักงานขับรถ ทดสอบ" : role === 'USER' ? "ผู้ใช้งานทั่วไป ทดสอบ" : "ผู้ดูแลระบบ ทดสอบ",
-          role: role as import("@prisma/client").Role,
+          name: safeRole === 'DRIVER' ? "พนักงานขับรถ ทดสอบ" : safeRole === 'USER' ? "ผู้ใช้งานทั่วไป ทดสอบ" : "ผู้ดูแลระบบ ทดสอบ",
+          role: safeRole,
           facultyId: fallbackFaculty.id,
         },
         include: { faculty: true }
@@ -51,7 +55,7 @@ export async function setMockSession(role: string, email?: string) {
     }
   }
 
-  // Generate JWT token containing essential user info
+  // Generate JWT token containing essential user info (always use DB user's real role, never client-supplied role)
   const token = await signToken({
     id: dbUser.id,
     email: dbUser.email,
@@ -71,9 +75,9 @@ export async function setMockSession(role: string, email?: string) {
   });
 
   // Keep these for backward compatibility if needed temporarily
-  cookieStore.set("mock_role", role, { path: "/", maxAge: 60 * 60 * 24 });
-  if (email) {
-    cookieStore.set("mock_email", email, { path: "/", maxAge: 60 * 60 * 24 });
+  cookieStore.set("mock_role", dbUser.role, { path: "/", maxAge: 60 * 60 * 24 });
+  if (dbUser.email) {
+    cookieStore.set("mock_email", dbUser.email, { path: "/", maxAge: 60 * 60 * 24 });
   }
 }
 

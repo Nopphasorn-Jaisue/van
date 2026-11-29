@@ -3,9 +3,13 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { 
   CarFront, User, FileText, CalendarDays, 
-  ChevronLeft, ChevronRight, ExternalLink} from 'lucide-react';
+  ChevronLeft, ChevronRight, ExternalLink,
+  Siren, CheckSquare, AlertTriangle, Phone, CheckCircle2, XCircle
+} from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import { useRouter } from 'next/navigation';
+import { getFacultyDriverAlerts, resolveDriverEmergencyReport } from '@/app/actions/driver';
+import { getPendingAvailabilityRequests, updateAvailabilityApproval } from '@/app/actions/driver-availability';
 
 type RequestItem = {
   id: string | number;
@@ -50,6 +54,37 @@ export default function FacultyAdminDashboard() {
   const [activeDriversCount, setActiveDriversCount] = useState(0);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [emergencies, setEmergencies] = useState<Awaited<ReturnType<typeof getFacultyDriverAlerts>>['emergencies']>([]);
+  const [todayInspections, setTodayInspections] = useState<Awaited<ReturnType<typeof getFacultyDriverAlerts>>['todayInspections']>([]);
+  const [pendingLeaves, setPendingLeaves] = useState<Awaited<ReturnType<typeof getPendingAvailabilityRequests>>>([]);
+
+  const refreshDriverAlerts = async () => {
+    try {
+      const [alertsRes, leavesRes] = await Promise.all([
+        getFacultyDriverAlerts(),
+        getPendingAvailabilityRequests()
+      ]);
+      if (alertsRes.success) {
+        setEmergencies(alertsRes.emergencies || []);
+        setTodayInspections(alertsRes.todayInspections || []);
+      }
+      if (Array.isArray(leavesRes)) {
+        setPendingLeaves(leavesRes);
+      }
+    } catch (err) {
+      console.error("Failed to load driver alerts:", err);
+    }
+  };
+
+  const handleEmergencyStatus = async (reportId: string, status: 'ACKNOWLEDGED' | 'RESOLVED') => {
+    await resolveDriverEmergencyReport(reportId, status);
+    await refreshDriverAlerts();
+  };
+
+  const handleLeaveDecision = async (leaveId: number, approval: 'APPROVED' | 'REJECTED') => {
+    await updateAvailabilityApproval(leaveId, approval);
+    await refreshDriverAlerts();
+  };
 
   useEffect(() => {
     // Instant hydration from sessionStorage
@@ -73,13 +108,16 @@ export default function FacultyAdminDashboard() {
 
     async function loadData() {
       try {
-        const [reqRes, vanRes, drvRes, calRes] = await Promise.allSettled([
+        const [meRes, reqRes, vanRes, drvRes, calRes] = await Promise.allSettled([
+          fetch('/api/me'),
           fetch('/api/bookings'),
           fetch('/api/vans'),
           fetch('/api/drivers'),
           fetch('/api/calendar-events')
         ]);
         
+        const meData = meRes.status === 'fulfilled' && meRes.value.ok ? await meRes.value.json() : null;
+        const myFacultyId = Number(meData?.facultyId || meData?.user?.facultyId || 1);
         const reqData = reqRes.status === 'fulfilled' && reqRes.value.ok ? await reqRes.value.json() : { bookings: [] };
         const vanData = vanRes.status === 'fulfilled' && vanRes.value.ok ? await vanRes.value.json() : { vans: [] };
         const drvData = drvRes.status === 'fulfilled' && drvRes.value.ok ? await drvRes.value.json() : { drivers: [] };
@@ -94,7 +132,10 @@ export default function FacultyAdminDashboard() {
         };
         
         const rawBookings = Array.isArray(reqData.bookings) ? reqData.bookings : [];
-        const pendingBookings = rawBookings.filter((b: { status?: string }) => b.status === 'WAITING_ADMIN');
+        // Filter only WAITING_ADMIN requests targeting OUR faculty's vans (exclude outgoing borrow requests to other faculties)
+        const pendingBookings = rawBookings.filter((b: { status?: string; targetFacultyId?: number }) => 
+          b.status === 'WAITING_ADMIN' && (!b.targetFacultyId || Number(b.targetFacultyId) === myFacultyId)
+        );
         
         const mapped = pendingBookings.map((b: Booking) => ({
           id: b.id,
@@ -153,6 +194,7 @@ export default function FacultyAdminDashboard() {
       }
     }
     loadData();
+    refreshDriverAlerts();
     return () => clearTimeout(safetyTimer);
   }, []);
 
@@ -204,8 +246,10 @@ export default function FacultyAdminDashboard() {
   };
 
   const getEventsForDay = (day: number) => {
-    const targetDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
-    const dateStr = targetDate.toISOString().slice(0, 10);
+    const y = currentDate.getFullYear();
+    const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+    const d = String(day).padStart(2, '0');
+    const dateStr = `${y}-${m}-${d}`;
     const events = Array.isArray(calendarEvents) ? calendarEvents : [];
     return events.filter(e => e && e.startAt && e.startAt.startsWith(dateStr));
   };
@@ -319,6 +363,149 @@ export default function FacultyAdminDashboard() {
           </Link>
         </div>
 
+        {/* ----- Driver Emergency, Leave Requests & Daily Inspection Section ----- */}
+        {(emergencies.length > 0 || pendingLeaves.length > 0 || todayInspections.length > 0) && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8 shrink-0">
+            {/* 1. Active Emergency Reports */}
+            {emergencies.length > 0 && (
+              <div className="bg-red-50/90 border border-red-200 rounded-2xl p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-black text-red-800 flex items-center gap-2">
+                    <Siren size={18} className="text-red-600 animate-pulse" />
+                    แจ้งเหตุฉุกเฉินจากคนขับ ({emergencies.length})
+                  </h3>
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-600 text-white">ด่วน</span>
+                </div>
+                <div className="space-y-2.5 max-h-56 overflow-auto pr-1">
+                  {emergencies.map((emg) => (
+                    <div key={emg.id} className="bg-white rounded-xl p-3 border border-red-100 shadow-xs space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-black text-red-700">{emg.issueType}</p>
+                          <p className="text-xs font-bold text-gray-800">{emg.driverName} • {emg.vanPlate}</p>
+                        </div>
+                        {emg.driverPhone && emg.driverPhone !== '-' && (
+                          <a
+                            href={`tel:${emg.driverPhone.replace(/[^0-9]/g, '')}`}
+                            className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+                          >
+                            <Phone size={12} /> โทร
+                          </a>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-600 bg-gray-50 p-2 rounded-lg">
+                        {emg.detail}
+                        {emg.location ? ` (พิกัด: ${emg.location})` : ''}
+                      </p>
+                      <div className="flex gap-2">
+                        {emg.status === 'REPORTED' && (
+                          <button
+                            onClick={() => handleEmergencyStatus(emg.id, 'ACKNOWLEDGED')}
+                            className="flex-1 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                          >
+                            รับทราบเหตุ
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleEmergencyStatus(emg.id, 'RESOLVED')}
+                          className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                        >
+                          แก้ไขเสร็จสิ้น
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 2. Pending Driver Leave / Availability Requests */}
+            {pendingLeaves.length > 0 && (
+              <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-black text-amber-900 flex items-center gap-2">
+                    <AlertTriangle size={18} className="text-amber-600" />
+                    ใบลา/เปลี่ยนสถานะคนขับ ({pendingLeaves.length})
+                  </h3>
+                  <Link href="/faculty-admin/drivers" className="text-xs font-bold text-amber-800 hover:underline">
+                    จัดการคนขับ
+                  </Link>
+                </div>
+                <div className="space-y-2.5 max-h-56 overflow-auto pr-1">
+                  {pendingLeaves.map((lv) => (
+                    <div key={lv.id} className="bg-white rounded-xl p-3 border border-amber-100 shadow-xs space-y-2">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <p className="text-xs font-black text-gray-900">{lv.driver.user.name}</p>
+                          <p className="text-[11px] font-bold text-gray-500">
+                            วันที่ขอ: {new Date(lv.date).toLocaleDateString('th-TH')}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                          {lv.status === 'SICK_LEAVE' ? 'ลาป่วย' : lv.status === 'PERSONAL_LEAVE' ? 'ลากิจ' : 'ปฏิบัติงานแทน'}
+                        </span>
+                      </div>
+                      {lv.reason && (
+                        <p className="text-xs text-gray-600 bg-gray-50 p-2 rounded-lg">{lv.reason}</p>
+                      )}
+                      {lv.conflictingBookings && lv.conflictingBookings.length > 0 && (
+                        <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700">
+                          ชนกับทริป: {lv.conflictingBookings.map(b => `${b.id} (${b.destination})`).join(', ')}
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleLeaveDecision(lv.id, 'APPROVED')}
+                          className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 size={13} /> อนุมัติ
+                        </button>
+                        <button
+                          onClick={() => handleLeaveDecision(lv.id, 'REJECTED')}
+                          className="flex-1 py-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <XCircle size={13} /> ปฏิเสธ
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. Today's Pre-Trip Vehicle Inspection Summary */}
+            {todayInspections.length > 0 && (
+              <div className="bg-purple-50/70 border border-purple-100 rounded-2xl p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-black text-[#311171] flex items-center gap-2">
+                    <CheckSquare size={18} className="text-[#311171]" />
+                    ผลตรวจเช็กรถประจำวัน ({todayInspections.length} คัน)
+                  </h3>
+                  <span className="text-[10px] font-bold text-purple-700">วันนี้</span>
+                </div>
+                <div className="space-y-2 max-h-56 overflow-auto pr-1">
+                  {todayInspections.map((insp) => (
+                    <div key={insp.id} className="bg-white rounded-xl p-3 border border-purple-100 shadow-xs flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-gray-900">{insp.vanPlate}</p>
+                        <p className="text-[11px] font-bold text-gray-500">ผู้ตรวจ: {insp.driverName}</p>
+                        {insp.notes && (
+                          <p className="text-[11px] text-gray-600 mt-1 bg-gray-50 px-2 py-1 rounded">{insp.notes}</p>
+                        )}
+                      </div>
+                      <span className={`px-2 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                        insp.passed ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      }`}>
+                        {insp.passed ? 'ผ่านครบ 5 จุด' : 'พบจุดผิดปกติ'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ----- Main Content Layout (2 Columns) ----- */}
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-8 flex-1 min-h-0">
           
@@ -357,7 +544,7 @@ export default function FacultyAdminDashboard() {
                       ) : requests.length > 0 ? requests.map((req) => (
                         <tr 
                           key={req.id} 
-                          onClick={() => router.push('/faculty-admin/approvals')}
+                          onClick={() => router.push(`/faculty-admin/approvals?id=${encodeURIComponent(String(req.id))}`)}
                           className="hover:bg-gray-50/50 transition-colors cursor-pointer group"
                         >
                           <td className="p-4 align-top">

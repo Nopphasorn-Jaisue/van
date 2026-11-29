@@ -91,8 +91,9 @@ export async function proxy(request: NextRequest) {
     
     // Faculty Admin Routes (Pages & APIs)
     const isFacultyAdminRoute = path === '/faculty-admin' || path.startsWith('/faculty-admin/') || path === '/api/faculty-admin' || path.startsWith('/api/faculty-admin/');
+    const isBookingPrintRoute = /^\/faculty-admin\/approvals\/[^/]+\/print$/.test(path);
     if (isFacultyAdminRoute) {
-      if (role !== 'FACULTY_ADMIN' && role !== 'SUPER_ADMIN') {
+      if (role !== 'FACULTY_ADMIN' && role !== 'SUPER_ADMIN' && !(isBookingPrintRoute && role === 'EXECUTIVE')) {
         if (path.startsWith('/api/')) {
           return NextResponse.json({ error: 'Forbidden: คุณไม่มีสิทธิ์เข้าถึงส่วนงานผู้ดูแลคณะ' }, { status: 403 });
         }

@@ -40,6 +40,9 @@ function LoginForm() {
         return;
       }
       await setMockSession(role, trimmedEmail);
+      try {
+        sessionStorage.clear();
+      } catch {}
       
       if (role === 'SUPER_ADMIN') router.push('/super-admin/dashboard');
       else if (role === 'FACULTY_ADMIN') router.push('/faculty-admin/dashboard');

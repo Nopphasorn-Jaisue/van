@@ -1,8 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
   devIndicators: false,
+  serverExternalPackages: ["@prisma/client", "prisma", "@prisma/adapter-pg", "pg"],
+  typescript: {
+    ignoreBuildErrors: false,
+  },
   headers: async () => {
     return [
       {

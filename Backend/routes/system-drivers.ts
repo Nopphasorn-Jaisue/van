@@ -205,8 +205,45 @@ export async function handleGetDriverDashboard(_request: Request, id: string) {
 
 export async function handleCreateDriverLog(request: Request, id: string) {
   try {
+    const user = await getAuthUser();
+    if (!user || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(user.role)) {
+      return NextResponse.json({ error: "Unauthorized: คุณไม่มีสิทธิ์บันทึกข้อมูลการเดินทาง" }, { status: 403 });
+    }
+
     const body = await request.json().catch(() => ({}));
-    return NextResponse.json({ success: true, log: { id: Date.now(), driverId: id, ...body } });
+    const numericDriverId = parseInt(String(id).replace(/\D/g, ''), 10);
+    if (isNaN(numericDriverId) || !body.bookingId) {
+      return NextResponse.json({ error: "กรุณาระบุรหัสคนขับและรหัสคำขอใช้รถ (bookingId)" }, { status: 400 });
+    }
+
+    const mStart = Number(body.mileageStart || 0);
+    const mEnd = Number(body.mileageEnd || mStart);
+    const totalDistance = body.totalDistance !== undefined ? Number(body.totalDistance) : Math.max(0, mEnd - mStart);
+
+    const savedLog = await prisma.driverLog.upsert({
+      where: { bookingId: String(body.bookingId) },
+      update: {
+        driverId: numericDriverId,
+        mileageStart: mStart,
+        mileageEnd: mEnd,
+        totalDistance,
+        fuelRemark: body.fuelRemark || null,
+        imgStartUrl: body.imgStartUrl || undefined,
+        imgEndUrl: body.imgEndUrl || undefined,
+      },
+      create: {
+        bookingId: String(body.bookingId),
+        driverId: numericDriverId,
+        mileageStart: mStart,
+        mileageEnd: mEnd,
+        totalDistance,
+        fuelRemark: body.fuelRemark || null,
+        imgStartUrl: body.imgStartUrl || null,
+        imgEndUrl: body.imgEndUrl || null,
+      }
+    });
+
+    return NextResponse.json({ success: true, log: savedLog });
   } catch (err) {
     return NextResponse.json({ error: (err as Error)?.message || String(err) }, { status: 500 });
   }

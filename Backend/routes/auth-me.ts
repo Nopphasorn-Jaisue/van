@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth-util";
+import { prisma } from "@/lib/prisma";
 
 
 export async function handleGetCurrentUser() {
@@ -17,6 +18,16 @@ export async function handleGetCurrentUser() {
       });
     }
 
+    // Fetch latest avatar & profile info from DB if not present in lightweight JWT
+    let dbAvatar: string | null = user.avatar || null;
+    if (!dbAvatar && user.id) {
+      const dbRecord = await prisma.user.findUnique({
+        where: { id: Number(user.id) },
+        select: { avatar: true }
+      }).catch(() => null);
+      if (dbRecord?.avatar) dbAvatar = dbRecord.avatar;
+    }
+
     const facultyName = user.faculty?.nameTh || "คณะเทคโนโลยีสารสนเทศและการสื่อสาร";
     return NextResponse.json({
       authenticated: true,
@@ -28,7 +39,7 @@ export async function handleGetCurrentUser() {
       facultyId: user.facultyId,
       faculty: facultyName,
       facultyName: facultyName,
-      avatar: user.avatar || null,
+      avatar: dbAvatar,
       user: {
         id: user.id,
         role: user.role,
@@ -37,7 +48,7 @@ export async function handleGetCurrentUser() {
         facultyId: user.facultyId,
         faculty: facultyName,
         facultyName: facultyName,
-        avatar: user.avatar || null
+        avatar: dbAvatar
       }
     });
   } catch {

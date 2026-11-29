@@ -11,6 +11,11 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
   return handleUpdateSystemBooking(request, id);
 }
 
+export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  return handleUpdateSystemBooking(request, id);
+}
+
 export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return handleDeleteSystemBooking(request, id);

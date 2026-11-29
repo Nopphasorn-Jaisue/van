@@ -96,6 +96,12 @@ export default function ApprovalsPage() {
     phone: ''
   });
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [facultyDrivers, setFacultyDrivers] = useState<Array<{ id: string; dbId: number; name: string; vanPlate: string }>>([]);
+  const [isAssigningDriver, setIsAssigningDriver] = useState(false);
+
+  const [requests, setRequests] = useState<MappedRequest[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -103,14 +109,26 @@ export default function ApprovalsPage() {
       const id = params.get('id');
       if (id) {
         setSelectedRequestId(id);
-        setActiveTab('history');
       }
     }
   }, []);
 
-  const [requests, setRequests] = useState<MappedRequest[]>([]);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [isLoading, setIsLoading] = useState(true);
+  useEffect(() => {
+    if (!selectedRequestId || requests.length === 0) return;
+    const found = requests.find(r => r.id === selectedRequestId);
+    if (!found) return;
+    if (found.status === 'approved' || found.status === 'rejected') {
+      setActiveTab('history');
+    } else if (found.status === 'waiting_exec') {
+      setActiveTab('waiting_exec');
+    } else if (found.isIncomingBorrow && found.status === 'pending') {
+      setActiveTab('incoming');
+    } else if (found.isOutgoingBorrow) {
+      setActiveTab('outgoing');
+    } else {
+      setActiveTab('pending');
+    }
+  }, [selectedRequestId, requests]);
 
   const loadRequests = async (silent = false) => {
     if (!silent) setIsLoading(true);
@@ -129,8 +147,24 @@ export default function ApprovalsPage() {
         }
       } catch {}
 
-      // 2. Fetch bookings directly from DB via API (no-cache)
-      const res = await fetch('/api/bookings?t=' + Date.now());
+      // 2. Fetch bookings and faculty drivers from DB via API
+      const [res, drvRes] = await Promise.all([
+        fetch('/api/bookings?t=' + Date.now()),
+        fetch('/api/drivers?_t=' + Date.now())
+      ]);
+      if (drvRes.ok) {
+        try {
+          const drvData = await drvRes.json();
+          if (Array.isArray(drvData.drivers)) {
+            setFacultyDrivers(drvData.drivers.map((d: { id: string; dbId?: number; name?: string; vanPlate?: string }) => ({
+              id: String(d.id),
+              dbId: Number(d.dbId || String(d.id).replace(/\D/g, '') || 0),
+              name: d.name || 'พนักงานขับรถ',
+              vanPlate: d.vanPlate || 'รถตู้ประจำคณะ'
+            })));
+          }
+        } catch {}
+      }
       if (res.ok) {
         const text = await res.text();
         const data = JSON.parse(text);
@@ -235,13 +269,32 @@ export default function ApprovalsPage() {
     setInfoReason("");
   };
 
+  const handleAssignDriver = async (bookingId: string, driverId: string) => {
+    if (!bookingId) return;
+    setIsAssigningDriver(true);
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}/assign-driver`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverId })
+      });
+      if (res.ok) {
+        await loadRequests(true);
+        setAlertMessage(`อัปเดตการจัดสรรคนขับสำหรับคำขอ ${bookingId} เรียบร้อยแล้ว`);
+      }
+    } catch (err) {
+      console.error('Failed to assign driver:', err);
+    } finally {
+      setIsAssigningDriver(false);
+    }
+  };
+
   const executeAction = async () => {
     if (!pendingAction) return;
     const { id, type: actionType } = pendingAction;
     
     let dbStatus = '';
-    if (actionType === 'อนุมัติ' || actionType === 'อนุมัติส่งคณบดี') dbStatus = 'WAITING_EXEC';
-    else if (actionType === 'อนุญาตให้ยืม') dbStatus = 'APPROVED';
+    if (actionType === 'อนุมัติ' || actionType === 'อนุมัติส่งคณบดี' || actionType === 'อนุญาตให้ยืม') dbStatus = 'WAITING_EXEC';
     else if (actionType === 'ปฏิเสธ') dbStatus = 'REJECTED';
 
     if (dbStatus) {
@@ -252,8 +305,8 @@ export default function ApprovalsPage() {
           body: JSON.stringify({ status: dbStatus, rejectReason: infoReason || actionType })
         });
         await loadRequests(true);
-        const successMsg = (actionType === 'อนุมัติ' || actionType === 'อนุมัติส่งคณบดี')
-          ? `อนุมัติคำขอ ${id} และส่งเรื่องไปยังคณบดีเรียบร้อยแล้ว`
+        const successMsg = (actionType === 'อนุมัติ' || actionType === 'อนุมัติส่งคณบดี' || actionType === 'อนุญาตให้ยืม')
+          ? `อนุมัติคำขอ ${id} และส่งเรื่องไปยังคณบดีเพื่อพิจารณาอนุมัติขั้นสุดท้ายเรียบร้อยแล้ว`
           : `ดำเนินการ ${actionType} คำขอ ${id} สำเร็จเรียบร้อยแล้ว`;
         setAlertMessage(successMsg);
         if (selectedRequestId === id) setSelectedRequestId(null);
@@ -872,9 +925,29 @@ export default function ApprovalsPage() {
                       <span>ทะเบียนรถ: {selectedRequest.assignedVanPlate || "1นช3009 กรุงเทพมหานคร"}</span>
                       <span className="text-[10px] bg-purple-200 text-purple-900 px-2 py-0.5 rounded-full font-bold">ประจำคณะ</span>
                     </div>
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold rounded-xl flex items-center justify-between">
-                      <span>คนขับ: {selectedRequest.assignedDriverName || "นาย (พนักงานขับรถ)"}</span>
-                      <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded-full font-bold">พร้อมปฏิบัติงาน</span>
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold rounded-xl space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span>คนขับ: {selectedRequest.assignedDriverName || "พนักงานขับรถประจำคณะ"}</span>
+                        <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded-full font-bold">พร้อมปฏิบัติงาน</span>
+                      </div>
+                      {selectedRequest.isOwnerOfVan && facultyDrivers.length > 0 && (
+                        <div className="pt-1.5 border-t border-emerald-200/60 flex items-center gap-2">
+                          <span className="text-[11px] text-emerald-800 shrink-0">เปลี่ยนคนขับ:</span>
+                          <select
+                            disabled={isAssigningDriver}
+                            value={facultyDrivers.find(d => d.name === selectedRequest.assignedDriverName)?.id || ""}
+                            onChange={(e) => handleAssignDriver(selectedRequest.id, e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                          >
+                            <option value="">-- เลือกพนักงานขับรถ --</option>
+                            {facultyDrivers.map(drv => (
+                              <option key={drv.id} value={drv.id}>
+                                {drv.name} ({drv.vanPlate})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -1556,6 +1556,27 @@
         "createdAt": "2026-09-15T15:30:00+07:00"
       },
       {
+        "id": "gcal-73nmp8aunlb5pbn5dk9krolij0",
+        "gcalId": "73nmp8aunlb5pbn5dk9krolij0",
+        "vanId": "1",
+        "facultyId": "1",
+        "date": "2026-11-29",
+        "returnDate": "2026-11-29",
+        "time": "08:30 น.",
+        "destination": "ศูนย์ประชุมมหาวิทยาลัยพะเยา (พะเยา)",
+        "purpose": "ศูนย์ประชุมมหาวิทยาลัยพะเยา (พะเยา)",
+        "passengers": 10,
+        "status": "approved",
+        "bookingFaculty": "คณะเทคโนโลยีสารสนเทศและการสื่อสาร",
+        "requester": "ict_calendar",
+        "department": "Google Calendar Live",
+        "purposeDetail": "ผู้ขอใช้บริการ: NOPPHASORN JAISUE\nหน่วยงาน: คณะเทคโนโลยีสารสนเทศและการสื่อสาร\nวัตถุประสงค์: ประชุมวิชาการระดับชาติ E2E Test\nขอบเขตการเดินทาง: ในจังหวัดพะเยา\nผู้โดยสาร: 5 คน\nคนขับ: SAKRANAN KHAMMUN",
+        "routeDetail": "[คณะเทคโนโลยีสารสนเทศและการสื่อสาร] ศูนย์ประชุมมหาวิทยาลัยพะเยา (พะเยา)",
+        "statusText": "ซิงค์จาก Google Calendar",
+        "statusTime": "Live Data",
+        "createdAt": "2026-11-29T08:30:00+07:00"
+      },
+      {
         "id": "gcal-4vj8d3n7tb4mpg8hm6ifq6u4h5",
         "gcalId": "4vj8d3n7tb4mpg8hm6ifq6u4h5",
         "vanId": "6",
@@ -2375,6 +2396,6 @@
         "createdAt": "2026-08-13"
       }
     ],
-    "timestamp": 1792486693051
+    "timestamp": 1795944632853
   }
 }

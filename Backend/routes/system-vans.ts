@@ -222,8 +222,24 @@ export async function handleUpdateVan(request: Request, id: string) {
       if (body.fuelType !== undefined || body.engine !== undefined) updateData.engine = body.fuelType || body.engine;
       if (body.isShared !== undefined) updateData.isShared = Boolean(body.isShared);
       if (body.isActive !== undefined) updateData.isActive = Boolean(body.isActive);
-      if (body.taxExp !== undefined || body.taxExpiry !== undefined) updateData.taxExp = new Date(body.taxExp || body.taxExpiry);
-      if (body.insExp !== undefined || body.insuranceExpiry !== undefined) updateData.insExp = new Date(body.insExp || body.insuranceExpiry);
+      if (body.taxExp !== undefined || body.taxExpiry !== undefined) {
+        const rawTax = body.taxExp || body.taxExpiry;
+        if (rawTax) {
+          const parsedTax = new Date(rawTax);
+          updateData.taxExp = !isNaN(parsedTax.getTime()) ? parsedTax : null;
+        } else {
+          updateData.taxExp = null;
+        }
+      }
+      if (body.insExp !== undefined || body.insuranceExpiry !== undefined) {
+        const rawIns = body.insExp || body.insuranceExpiry;
+        if (rawIns) {
+          const parsedIns = new Date(rawIns);
+          updateData.insExp = !isNaN(parsedIns.getTime()) ? parsedIns : null;
+        } else {
+          updateData.insExp = null;
+        }
+      }
       if (body.image !== undefined || body.imageUrl !== undefined) {
         updateData.image = body.image || body.imageUrl;
       }

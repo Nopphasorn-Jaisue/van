@@ -52,6 +52,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   
   useEffect(() => {
     // Hydrate from cached auth safely after mount
+    let hasFreshAuthCache = false;
     try {
       const cached = sessionStorage.getItem('cached_auth_user');
       if (cached) {
@@ -60,6 +61,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         if (parsed.name) setDisplayName(parsed.name);
         if (parsed.email) setUserEmail(parsed.email);
         if (parsed.facultyName) setFacultyName(parsed.facultyName);
+        if (parsed.ts && Date.now() - parsed.ts < 60000) {
+          hasFreshAuthCache = true;
+        }
       }
     } catch {}
 
@@ -67,6 +71,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setUserRole(prev => (prev && prev === pathRole ? prev : pathRole));
 
     const fetchUser = async () => {
+      if (hasFreshAuthCache) return;
       try {
         const res = await fetch('/api/me');
         if (res.ok) {
@@ -88,7 +93,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 name: user.name,
                 email: user.email,
                 role: user.role,
-                facultyName: fName
+                facultyName: fName,
+                ts: Date.now()
               }));
             } catch {}
           } else if (user && user.authenticated === false && pathname !== '/login') {
@@ -103,6 +109,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }
     };
     fetchUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showDutiesModal, setShowDutiesModal] = useState(false);
@@ -149,6 +156,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let lastFetched = Date.now();
+    const notifCacheKey = `cached_notifs_${userRole}`;
+    try {
+      const cachedNotifs = sessionStorage.getItem(notifCacheKey);
+      if (cachedNotifs) {
+        const parsed = JSON.parse(cachedNotifs);
+        if (Array.isArray(parsed.items)) {
+          const readIds = getReadNotifIds();
+          setNotifications(parsed.items.map((n: AppNotification) => readIds.includes(String(n.id)) ? { ...n, isRead: true } : n));
+          if (parsed.ts && Date.now() - parsed.ts < 45000) {
+            return;
+          }
+        }
+      }
+    } catch {}
+
     const fetchNotifications = async () => {
       try {
         if (!userRole) return;
@@ -158,6 +180,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           const merged = data.map(n => readIds.includes(String(n.id)) ? { ...n, isRead: true } : n);
           setNotifications(merged);
           lastFetched = Date.now();
+          try {
+            sessionStorage.setItem(notifCacheKey, JSON.stringify({ items: merged, ts: Date.now() }));
+          } catch {}
         }
       } catch {
         // Silently handle any background polling interruption
@@ -338,6 +363,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
             <button 
               onClick={async () => {
+                try {
+                  sessionStorage.clear();
+                } catch {}
                 await clearSession();
                 window.location.href = '/'; 
               }}
@@ -568,8 +596,13 @@ function Sidebar({
   const visibleMenus = getMenuItemsByRole(userRole);
 
   const getRoleDisplayName = (role: string) => {
+    if (pathname?.startsWith('/executive')) return 'คณบดี';
+    if (pathname?.startsWith('/faculty-admin')) return 'ผู้ดูแลคณะ';
+    if (pathname?.startsWith('/driver')) return 'พนักงานขับรถ';
+    if (pathname?.startsWith('/super-admin')) return 'ผู้ดูแลระบบสูงสุด';
     switch (role) {
       case 'FACULTY_ADMIN': return 'ผู้ดูแลคณะ';
+      case 'EXECUTIVE': return 'คณบดี';
       case 'DRIVER': return 'พนักงานขับรถ';
       case 'SUPER_ADMIN': return 'ผู้ดูแลระบบสูงสุด';
       default: return 'ผู้ใช้งานทั่วไป';

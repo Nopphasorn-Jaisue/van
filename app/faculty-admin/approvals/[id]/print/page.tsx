@@ -29,10 +29,11 @@ function PrintBookingFormContent() {
       fetch(`/api/bookings/${id}`)
         .then((res) => res.json())
         .then((data) => {
-          if (data.success && data.booking) {
+          if (data && data.booking) {
             setBooking(data.booking);
           }
-        });
+        })
+        .catch(console.error);
     }
   }, [id]);
 

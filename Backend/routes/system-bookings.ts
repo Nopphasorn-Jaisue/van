@@ -145,7 +145,7 @@ export async function handleListBookings(request: Request) {
       tripType: (b.tripType as "ในจังหวัดพะเยา" | "ต่างจังหวัด") || "ในจังหวัดพะเยา",
       status: b.status as SystemBookingStatus,
       rejectReason: b.rejectReason || null,
-      assignedDriverName: b.assignedDriverName || (b.targetFacultyId === 1 ? "นาย" : "พนักงานขับรถประจำคณะ"),
+      assignedDriverName: b.assignedDriverName || (b.targetFacultyId === 1 ? "SAKRANAN KHAMMUN" : "พนักงานขับรถประจำคณะ"),
       assignedVanPlate: b.vanPlate || (b.targetFacultyId === 1 ? "1นช3009 กรุงเทพมหานคร" : "รถตู้ประจำคณะ"),
     }));
 
@@ -412,21 +412,48 @@ export async function handleCreateSystemBooking(request: Request) {
 }
 
 export async function handleGetBookingDetail(request: Request, id: string) {
+  void request;
   try {
     const booking = await prisma.booking.findUnique({
       where: { id },
       include: {
         requester: { include: { faculty: true } },
-        assignedDriver: { include: { user: true } },
-        targetFaculty: true
+        assignedDriver: { include: { user: true, assignedVan: true } },
+        targetFaculty: true,
+        attachments: true
       }
     });
     if (!booking) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+      return NextResponse.json({ success: false, error: "Booking not found" }, { status: 404 });
     }
-    return NextResponse.json({ booking });
+
+    const normalized = {
+      ...booking,
+      id: booking.id,
+      requester: booking.requester?.name || "ผู้ขอใช้บริการ",
+      requesterObj: booking.requester,
+      requesterEmail: booking.requester?.email || "-",
+      requesterFaculty: booking.requester?.faculty?.nameTh || booking.targetFaculty?.nameTh || "มหาวิทยาลัยพะเยา",
+      targetFaculty: booking.targetFaculty?.nameTh || "มหาวิทยาลัยพะเยา",
+      destination: booking.destination || "-",
+      purpose: booking.objective || "-",
+      objective: booking.objective || "-",
+      passengers: booking.passengersCount || 1,
+      passengersCount: booking.passengersCount || 1,
+      startAt: booking.departureDate ? booking.departureDate.toISOString() : new Date().toISOString(),
+      endAt: booking.returnDate ? booking.returnDate.toISOString() : new Date().toISOString(),
+      submittedAt: booking.createdAt ? booking.createdAt.toISOString() : new Date().toISOString(),
+      budgetSource: booking.budgetSource || "งบส่วนกลางของคณะ",
+      tripType: booking.tripType || "ในจังหวัดพะเยา",
+      status: booking.status,
+      assignedDriverName: booking.assignedDriver?.user?.name || "",
+      assignedVanPlate: booking.assignedDriver?.assignedVan?.plate || "",
+      assignedVanId: booking.assignedDriver?.assignedVanId ? String(booking.assignedDriver.assignedVanId) : (booking.assignedDriverId ? String(booking.assignedDriverId) : "")
+    };
+
+    return NextResponse.json({ success: true, booking: normalized });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error)?.message || String(err) }, { status: 500 });
+    return NextResponse.json({ success: false, error: (err as Error)?.message || String(err) }, { status: 500 });
   }
 }
 
@@ -470,6 +497,11 @@ export async function handleUpdateSystemBooking(request: Request, id: string) {
       where: { id },
       data: updateData
     });
+    if (body.status === 'CANCELLED' || body.status === 'REJECTED') {
+      try {
+        deleteStoredCalendarEvent(`bk-${id}`);
+      } catch {}
+    }
     invalidateBookingsCache();
     invalidateDbBookingsCache();
     return NextResponse.json({ success: true, booking: updated });
@@ -548,6 +580,66 @@ export async function handleBookingStatusUpdate(request: Request, id: string) {
     const updateData: Prisma.BookingUpdateInput = { status: status as BookingStatus };
     if (rejectReason) updateData.rejectReason = rejectReason;
 
+    if (status === 'APPROVED') {
+      // Double Booking Check BEFORE updating DB:
+      // 1. If a specific driver is assigned, check if that driver (or their assigned van) has an overlapping APPROVED booking.
+      // 2. If no driver is assigned yet, check if the faculty's total active vans are already fully booked during this time window.
+      if (booking.assignedDriverId) {
+        const assignedDriver = await prisma.driver.findUnique({
+          where: { id: booking.assignedDriverId },
+          select: { id: true, assignedVanId: true }
+        });
+
+        const driverOrVanConditions: Prisma.BookingWhereInput[] = [
+          { assignedDriverId: booking.assignedDriverId }
+        ];
+        if (assignedDriver?.assignedVanId) {
+          driverOrVanConditions.push({
+            assignedDriver: { assignedVanId: assignedDriver.assignedVanId }
+          });
+        }
+
+        const conflicting = await prisma.booking.findFirst({
+          where: {
+            id: { not: id },
+            status: BookingStatus.APPROVED,
+            departureDate: { lt: booking.returnDate },
+            returnDate: { gt: booking.departureDate },
+            OR: driverOrVanConditions
+          }
+        });
+
+        if (conflicting) {
+          return NextResponse.json({
+            success: false,
+            error: `ไม่สามารถอนุมัติได้: รถตู้หรือพนักงานขับรถมีภารกิจที่ได้รับการอนุมัติในช่วงวันเวลาดังกล่าวแล้ว (คำขอเลขที่ ${conflicting.id})`
+          }, { status: 409 });
+        }
+      } else if (booking.targetFacultyId) {
+        const [activeVansCount, overlappingApprovedBookings] = await Promise.all([
+          prisma.van.count({ where: { facultyId: booking.targetFacultyId, isActive: true } }),
+          prisma.booking.findMany({
+            where: {
+              id: { not: id },
+              targetFacultyId: booking.targetFacultyId,
+              status: BookingStatus.APPROVED,
+              departureDate: { lt: booking.returnDate },
+              returnDate: { gt: booking.departureDate }
+            },
+            select: { id: true }
+          })
+        ]);
+
+        const maxAllowed = Math.max(1, activeVansCount);
+        if (overlappingApprovedBookings.length >= maxAllowed) {
+          return NextResponse.json({
+            success: false,
+            error: `ไม่สามารถอนุมัติได้: รถตู้ของคณะมีภารกิจที่ได้รับการอนุมัติเต็มจำนวนแล้วในช่วงวันเวลาดังกล่าว (คำขอเลขที่ ${overlappingApprovedBookings[0].id})`
+          }, { status: 409 });
+        }
+      }
+    }
+
     const updated = await prisma.booking.update({
       where: { id },
       data: updateData,
@@ -558,28 +650,6 @@ export async function handleBookingStatusUpdate(request: Request, id: string) {
     });
 
     if (status === 'APPROVED') {
-      // Double Booking Check: Prevent overlapping approved bookings for the same van or driver
-      const conflicting = await prisma.booking.findFirst({
-        where: {
-          id: { not: id },
-          status: BookingStatus.APPROVED,
-          departureDate: { lt: booking.returnDate },
-          returnDate: { gt: booking.departureDate },
-          OR: [
-            ...(booking.targetFacultyId ? [{ targetFacultyId: booking.targetFacultyId }] : []),
-            ...(booking.assignedDriverId ? [{ assignedDriverId: booking.assignedDriverId }] : []),
-          ]
-        },
-        include: { targetFaculty: true }
-      });
-
-      if (conflicting) {
-        return NextResponse.json({ 
-          success: false, 
-          error: `ไม่สามารถอนุมัติได้: รถตู้หรือพนักงานขับรถมีภารกิจที่ได้รับการอนุมัติในช่วงวันเวลาดังกล่าวแล้ว (คำขอเลขที่ ${conflicting.id})` 
-        }, { status: 409 });
-      }
-
       try {
         await pushBookingToGoogleCalendar({
           assignedVanId: updated.targetFacultyId ? String(updated.targetFacultyId) : '1',

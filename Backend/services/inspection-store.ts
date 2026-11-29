@@ -95,3 +95,18 @@ export function saveEmergencyReport(report: Omit<DriverEmergencyRecord, 'id' | '
   writeJsonFile(EMERGENCY_FILE, reports);
   return newReport;
 }
+
+export function updateEmergencyReportStatus(
+  id: string,
+  status: 'REPORTED' | 'ACKNOWLEDGED' | 'RESOLVED'
+): DriverEmergencyRecord | null {
+  const reports = getEmergencyReports();
+  const idx = reports.findIndex(r => r.id === id);
+  if (idx === -1) return null;
+  reports[idx] = {
+    ...reports[idx],
+    status
+  };
+  writeJsonFile(EMERGENCY_FILE, reports);
+  return reports[idx];
+}

@@ -50,8 +50,12 @@ import { getStoredCalendarEvents, updateStoredCalendarEvent } from "@/Backend/se
 import { 
   getTodayInspectionByDriver, 
   saveDailyInspectionRecord, 
-  saveEmergencyReport 
+  saveEmergencyReport,
+  getDailyInspections,
+  getEmergencyReports,
+  updateEmergencyReportStatus
 } from "@/Backend/services/inspection-store";
+import { invalidateNotificationsCache } from "@/app/actions/notifications";
 import type { 
   DailyInspectionItemStatus, 
   DriverSafetyDutyInfo 
@@ -372,6 +376,10 @@ interface AdhocFormData {
 
 export async function createAdhocBooking(driverId: number, data?: AdhocFormData) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     const driver = await prisma.driver.findUnique({
       where: { id: driverId },
       include: { user: true }
@@ -423,6 +431,10 @@ export async function createAdhocBooking(driverId: number, data?: AdhocFormData)
 
 export async function updateAdhocBooking(bookingId: string, data: AdhocFormData) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     let departureDate = new Date();
     let returnDate = new Date();
     
@@ -458,6 +470,10 @@ export async function updateAdhocBooking(bookingId: string, data: AdhocFormData)
 
 export async function deleteAdhocBooking(bookingId: string) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     await prisma.booking.delete({
       where: { id: bookingId }
     });
@@ -472,6 +488,10 @@ export async function deleteAdhocBooking(bookingId: string) {
 
 export async function submitDriverLog(bookingId: string, driverId: number, data: DriverLogData) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     // Ensure booking exists in database if it's a calendar event ID
     const existingBooking = await prisma.booking.findUnique({
       where: { id: bookingId }
@@ -551,6 +571,10 @@ export async function submitDriverLog(bookingId: string, driverId: number, data:
 
 export async function updateDriverLog(bookingId: string, driverId: number, data: DriverLogData) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     const existingLog = await prisma.driverLog.findUnique({
       where: { bookingId }
     });
@@ -655,6 +679,10 @@ export async function getDriverExpensesHistory(driverId: number) {
 
 export async function submitTripExpenses(driverLogId: number, expenses: ExpenseData[]) {
   try {
+    const authUser = await getAuthUser();
+    if (!authUser || !['DRIVER', 'FACULTY_ADMIN', 'SUPER_ADMIN'].includes(authUser.role)) {
+      return { success: false, error: "Unauthorized" };
+    }
     await prisma.expense.createMany({
       data: expenses.map((exp: ExpenseData) => ({
         driverLogId,
@@ -1089,7 +1117,26 @@ export async function submitDriverDailyInspection(
       notes
     });
 
+    if (!passed) {
+      const failedLabels: string[] = [];
+      if (!items.tires) failedLabels.push("ลมยาง/สภาพยาง");
+      if (!items.fuel) failedLabels.push("ระดับน้ำมัน");
+      if (!items.lights) failedLabels.push("ระบบไฟ");
+      if (!items.brakes) failedLabels.push("ระบบเบรก");
+      if (!items.cleanliness) failedLabels.push("อุปกรณ์ฉุกเฉิน/ความสะอาด");
+
+      await prisma.notification.create({
+        data: {
+          role: "FACULTY_ADMIN",
+          type: "alert",
+          message: `ตรวจเช็กรถประจำวันพบปัญหา (${vanPlate}): ${failedLabels.join(", ")}${notes ? ` - ${notes}` : ""}`
+        }
+      }).catch(() => {});
+      await invalidateNotificationsCache();
+    }
+
     safeRevalidate('/driver/dashboard');
+    safeRevalidate('/faculty-admin/dashboard');
     return { success: true, data: record };
   } catch (error) {
     console.error("Error submitting daily inspection:", error);
@@ -1113,6 +1160,23 @@ export async function submitDriverEmergencyReport(
       location
     });
 
+    const driverObj = await prisma.driver.findUnique({
+      where: { id: driverId },
+      include: { user: true, assignedVan: true }
+    }).catch(() => null);
+    const driverLabel = driverObj?.user?.name || `คนขับ #${driverId}`;
+    const plateLabel = driverObj?.assignedVan?.plate ? ` (${driverObj.assignedVan.plate})` : "";
+
+    await prisma.notification.create({
+      data: {
+        role: "FACULTY_ADMIN",
+        type: "urgent",
+        message: `แจ้งเหตุฉุกเฉิน [${issueType}] โดย ${driverLabel}${plateLabel}: ${detail}${location ? ` พิกัด: ${location}` : ""}`
+      }
+    }).catch(() => {});
+    await invalidateNotificationsCache();
+    safeRevalidate('/faculty-admin/dashboard');
+
     return { 
       success: true, 
       data: report,
@@ -1124,6 +1188,74 @@ export async function submitDriverEmergencyReport(
     };
   } catch (error) {
     console.error("Error reporting emergency:", error);
+    return { success: false, error: (error as Error).message };
+  }
+}
+
+export async function getFacultyDriverAlerts() {
+  try {
+    const user = await getAuthUser();
+    const facultyId = (user && (user.role === 'FACULTY_ADMIN' || user.role === 'EXECUTIVE')) ? user.facultyId : undefined;
+
+    const drivers = await prisma.driver.findMany({
+      where: facultyId ? { facultyId } : {},
+      include: {
+        user: true,
+        assignedVan: true,
+        faculty: true
+      }
+    });
+
+    const driverMap = new Map(drivers.map(d => [d.id, d]));
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const allEmergencies = getEmergencyReports();
+    const activeEmergencies = allEmergencies
+      .filter(e => e.status !== 'RESOLVED' && (!facultyId || driverMap.has(e.driverId) || drivers.length === 0))
+      .map(e => {
+        const drv = driverMap.get(e.driverId);
+        return {
+          ...e,
+          driverName: drv?.user?.name || `พนักงานขับรถ #${e.driverId}`,
+          driverPhone: drv?.phone || drv?.user?.phone || "-",
+          vanPlate: drv?.assignedVan?.plate || "รถตู้ประจำคณะ"
+        };
+      });
+
+    const allInspections = getDailyInspections();
+    const todayInspections = allInspections
+      .filter(i => i.date === todayStr && (!facultyId || driverMap.has(i.driverId) || drivers.length === 0))
+      .map(i => {
+        const drv = driverMap.get(i.driverId);
+        return {
+          ...i,
+          driverName: drv?.user?.name || `พนักงานขับรถ #${i.driverId}`,
+          driverPhone: drv?.phone || drv?.user?.phone || "-"
+        };
+      });
+
+    return {
+      success: true,
+      emergencies: activeEmergencies,
+      todayInspections
+    };
+  } catch (error) {
+    console.error("Error fetching faculty driver alerts:", error);
+    return { success: false, emergencies: [], todayInspections: [] };
+  }
+}
+
+export async function resolveDriverEmergencyReport(
+  reportId: string,
+  status: 'ACKNOWLEDGED' | 'RESOLVED'
+) {
+  try {
+    const updated = updateEmergencyReportStatus(reportId, status);
+    await invalidateNotificationsCache();
+    safeRevalidate('/faculty-admin/dashboard');
+    return { success: Boolean(updated), data: updated };
+  } catch (error) {
+    console.error("Error updating emergency report status:", error);
     return { success: false, error: (error as Error).message };
   }
 }

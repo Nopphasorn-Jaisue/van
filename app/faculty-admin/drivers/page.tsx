@@ -177,14 +177,13 @@ export default function DriversPage() {
   }, []);
 
   const handleApprove = async (id: number, approval: 'APPROVED' | 'REJECTED') => {
-    if (!adminId) {
-      alert("ไม่พบข้อมูลผู้ดำเนินการ โปรดรีเฟรชหน้าเว็บ");
-      return;
-    }
     try {
-      await updateAvailabilityApproval(id, approval, adminId);
-      loadPendingRequests();
-      alert(`ทำรายการสำเร็จ (${approval})`);
+      const res = await updateAvailabilityApproval(id, approval, adminId || undefined);
+      if (res.success) {
+        await loadPendingRequests();
+      } else {
+        alert("ไม่สามารถบันทึกผลการพิจารณาได้");
+      }
     } catch (err) {
       console.error(err);
       alert("เกิดข้อผิดพลาด");
@@ -497,7 +496,12 @@ export default function DriversPage() {
                     <p className="text-xs font-bold text-red-600 mb-1">
                       ขอสถานะ: {req.status === 'SICK_LEAVE' ? 'ลาป่วย' : req.status === 'PERSONAL_LEAVE' ? 'ลากิจ' : req.status === 'SUBSTITUTE' ? 'ปฏิบัติงานแทน' : req.status}
                     </p>
-                    <p className="text-xs text-gray-600 mb-4 bg-gray-50 p-2 rounded-lg">{req.reason || '-'}</p>
+                    <p className="text-xs text-gray-600 mb-2 bg-gray-50 p-2 rounded-lg">{req.reason || '-'}</p>
+                    {req.conflictingBookings && req.conflictingBookings.length > 0 && (
+                      <div className="mb-3 p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700">
+                        มีภารกิจเดินทางในวันที่ขอลา ({req.conflictingBookings.map(b => `${b.id}: ${b.destination}`).join(', ')}) — โปรดจัดคนขับสำรองหากอนุมัติ
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <button onClick={() => handleApprove(req.id, 'APPROVED')} className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg transition-colors">อนุมัติ</button>
                       <button onClick={() => handleApprove(req.id, 'REJECTED')} className="flex-1 py-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold rounded-lg transition-colors">ปฏิเสธ</button>
