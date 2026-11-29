@@ -18,6 +18,8 @@ export async function proxy(request: NextRequest) {
     path === '/auth/confirm' ||
     path === '/auth/error' ||
     path === '/auth/forgot-password' ||
+    path === '/liff' ||
+    path.startsWith('/liff') ||
     path.startsWith('/api/auth') ||
     path.startsWith('/_next') ||
     path.startsWith('/static') ||
@@ -38,7 +40,11 @@ export async function proxy(request: NextRequest) {
 
   if (isPublicPath || isPublicReadOnlyApi) {
     const response = NextResponse.next();
-    response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    if (path.startsWith('/liff')) {
+      response.headers.set('Content-Security-Policy', "frame-ancestors 'self' https://*.line.me https://line.me");
+    } else {
+      response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    }
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     return response;
@@ -124,7 +130,11 @@ export async function proxy(request: NextRequest) {
     }
 
     const response = NextResponse.next();
-    response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    if (path.startsWith('/liff')) {
+      response.headers.set('Content-Security-Policy', "frame-ancestors 'self' https://*.line.me https://line.me");
+    } else {
+      response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    }
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     return response;

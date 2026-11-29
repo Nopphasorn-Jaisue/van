@@ -82,8 +82,9 @@ model User {
   email     String   @unique // รองรับระบบ Microsoft 365 SSO ของมหาวิทยาลัย
   phone     String?  @map("phone")
   avatar    String?  @db.Text
-  role      Role     @default(USER)
-  createdAt DateTime @default(now()) @map("created_at")
+  role       Role     @default(USER)
+  lineUserId String?  @unique @map("line_user_id") // LINE UID for LIFF & Notifications
+  createdAt  DateTime @default(now()) @map("created_at")
 
   // Relations
   driverProfile Driver? // ถ้า Role เป็น DRIVER จะมีข้อมูลเชื่อมไปตารางคนขับ (1:1)

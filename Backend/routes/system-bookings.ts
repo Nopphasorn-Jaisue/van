@@ -6,6 +6,7 @@ import { SystemBookingStatus } from "@/lib/booking-system-types";
 import { getAuthUser } from "@/lib/auth-util";
 import { invalidateDbBookingsCache, pushBookingToGoogleCalendar } from "@/Backend/routes/system-calendar";
 import { BookingStatus } from "@prisma/client";
+import { notifyExecutiveWaitingApproval, notifyBookingDecision } from "@/lib/line-notifications";
 
 type BookingsCacheStore = { [key: string]: { data: unknown[]; timestamp: number } };
 
@@ -677,6 +678,17 @@ export async function handleBookingStatusUpdate(request: Request, id: string) {
       try {
         deleteStoredCalendarEvent(`bk-${id}`);
       } catch {}
+    }
+
+    // LINE LIFF / Messaging API Push Notifications
+    try {
+      if (status === 'WAITING_EXEC') {
+        notifyExecutiveWaitingApproval(id).catch(err => console.warn("[LINE] notifyExec error:", err));
+      } else if (status === 'APPROVED' || status === 'REJECTED') {
+        notifyBookingDecision(id, status as "APPROVED" | "REJECTED", body.rejectReason).catch(err => console.warn("[LINE] notifyDecision error:", err));
+      }
+    } catch (lineErr) {
+      console.warn("[LINE] Push notification error:", lineErr);
     }
 
     invalidateBookingsCache();

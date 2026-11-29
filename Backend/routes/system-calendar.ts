@@ -13,6 +13,7 @@ import { invalidateBookingsCache } from "@/Backend/routes/system-bookings";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { BookingStatus } from "@prisma/client";
+import { notifyAdminsNewBooking } from "@/lib/line-notifications";
 
 export interface MappedDbBooking {
   id: string;
@@ -987,6 +988,7 @@ export async function POST(request: Request) {
           }
         });
         createdDbBookings.push(dbBookingId);
+        notifyAdminsNewBooking(dbBookingId).catch(err => console.warn("Notice: LINE notify error:", err));
 
         if (Array.isArray(body.attachments) && body.attachments.length > 0) {
           for (const att of body.attachments) {
