@@ -20,6 +20,9 @@ export async function proxy(request: NextRequest) {
     path === '/auth/forgot-password' ||
     path === '/liff' ||
     path.startsWith('/liff') ||
+    path === '/line-chat' ||
+    path.startsWith('/line-chat') ||
+    path.startsWith('/api/line') ||
     path.startsWith('/api/auth') ||
     path.startsWith('/_next') ||
     path.startsWith('/static') ||
