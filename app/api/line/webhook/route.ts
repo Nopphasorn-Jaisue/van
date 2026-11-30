@@ -7,6 +7,104 @@ export async function GET() {
   });
 }
 
+function createWelcomeMenuFlex(liffUrl: string) {
+  return {
+    type: "flex",
+    altText: "🚐 ระบบจองรถตู้ มหาวิทยาลัยพะเยา (UP Van Booking)",
+    contents: {
+      type: "bubble",
+      hero: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#6D28D9",
+        paddingAll: "22px",
+        contents: [
+          {
+            type: "text",
+            text: "UNIVERSITY OF PHAYAO",
+            color: "#DDD6FE",
+            size: "xs",
+            weight: "bold",
+          },
+          {
+            type: "text",
+            text: "ระบบจองรถตู้ มหาวิทยาลัยพะเยา",
+            color: "#FFFFFF",
+            size: "lg",
+            weight: "bold",
+            margin: "sm",
+            wrap: true,
+          },
+          {
+            type: "text",
+            text: "เลือกบริการที่ต้องการด้านล่างได้เลยครับ",
+            color: "#EDE9FE",
+            size: "xs",
+            margin: "xs",
+            wrap: true,
+          },
+        ],
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        backgroundColor: "#FFFFFF",
+        contents: [
+          {
+            type: "button",
+            style: "primary",
+            color: "#7C3AED",
+            height: "sm",
+            action: {
+              type: "uri",
+              label: "📅 จองรถตู้",
+              uri: `${liffUrl}?redirect=/bookings/new`,
+            },
+          },
+          {
+            type: "button",
+            style: "secondary",
+            color: "#F3E8FF",
+            height: "sm",
+            action: {
+              type: "uri",
+              label: "🔍 ติดตามสถานะคำขอ",
+              uri: `${liffUrl}?redirect=/user/tracking`,
+            },
+          },
+          {
+            type: "button",
+            style: "link",
+            color: "#6D28D9",
+            height: "sm",
+            action: {
+              type: "uri",
+              label: "🔗 ผูกบัญชี / เข้าสู่ระบบ LINE LIFF",
+              uri: liffUrl,
+            },
+          },
+        ],
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#FAF5FF",
+        paddingAll: "12px",
+        contents: [
+          {
+            type: "text",
+            text: "UP Van Notification • @050zdrgc",
+            color: "#7C3AED",
+            size: "xxs",
+            align: "center",
+          },
+        ],
+      },
+    },
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -14,19 +112,12 @@ export async function POST(req: NextRequest) {
     const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
     const liffUrl = process.env.NEXT_PUBLIC_LIFF_ID
       ? `https://liff.line.me/${process.env.NEXT_PUBLIC_LIFF_ID}`
-      : "https://van-ashen.vercel.app/liff";
+      : "https://liff.line.me/2012859151-5gAeKVof";
 
     for (const event of events) {
-      if (event.type === "message" && event.message?.type === "text" && event.replyToken && token) {
-        const userText = String(event.message.text || "").trim().toLowerCase();
-        let replyText = `สวัสดีครับ! ระบบจองรถตู้มหาวิทยาลัยพะเยา (UP Van Booking)\n\nสามารถเข้าใช้งานระบบหรือผูกบัญชีได้ที่:\n${liffUrl}`;
+      if (!event.replyToken || !token) continue;
 
-        if (userText.includes("จอง") || userText.includes("รถ")) {
-          replyText = `🚐 ต้องการจองรถตู้มหาวิทยาลัยพะเยาใช่ไหมครับ?\nคลิกลิงก์นี้เพื่อเปิดหน้าจองรถตู้ได้เลย:\n${liffUrl}?redirect=/bookings/new`;
-        } else if (userText.includes("สถานะ") || userText.includes("ติดตาม")) {
-          replyText = `🔍 ตรวจสอบสถานะคำขอจองรถตู้ของคุณได้ที่:\n${liffUrl}?redirect=/user/tracking`;
-        }
-
+      if (event.type === "follow") {
         await fetch("https://api.line.me/v2/bot/message/reply", {
           method: "POST",
           headers: {
@@ -35,9 +126,21 @@ export async function POST(req: NextRequest) {
           },
           body: JSON.stringify({
             replyToken: event.replyToken,
-            messages: [{ type: "text", text: replyText }],
+            messages: [createWelcomeMenuFlex(liffUrl)],
           }),
-        }).catch((e) => console.warn("[LINE Webhook] Reply failed:", e));
+        }).catch((e) => console.warn("[LINE Webhook] Follow reply failed:", e));
+      } else if (event.type === "message" && event.message?.type === "text") {
+        await fetch("https://api.line.me/v2/bot/message/reply", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            replyToken: event.replyToken,
+            messages: [createWelcomeMenuFlex(liffUrl)],
+          }),
+        }).catch((e) => console.warn("[LINE Webhook] Message reply failed:", e));
       }
     }
 
